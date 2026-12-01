@@ -11,9 +11,11 @@ const CHOICES = [
   [10, "Up to 10 people"],
 ] as const;
 
-export function InviteForm() {
+export function InviteForm({ familyName, canStartFamily }: { familyName: string; canStartFamily: boolean }) {
   const [uses, setUses] = useState<number>(1);
-  const [link, setLink] = useState<{ url: string; uses: number }>();
+  const [newFamily, setNewFamily] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [link, setLink] = useState<{ url: string; uses: number; family: string; newFamily: boolean }>();
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
   const [pending, start] = useTransition();
@@ -23,9 +25,14 @@ export function InviteForm() {
     setError(undefined);
     setCopied(false);
     start(async () => {
-      const result = await callSafely(() => createInviteAction(uses));
+      const result = await callSafely(() => createInviteAction(uses, newFamily ? newName : undefined));
       if ("error" in result) setError(result.error);
-      else setLink(result);
+      else {
+        setLink(result);
+        // A new family exists now: the next link joins it from scratch, so start over.
+        setNewFamily(false);
+        setNewName("");
+      }
     });
   }
 
@@ -56,6 +63,9 @@ export function InviteForm() {
     return (
       <div className="mt-6 space-y-4">
         <div className="rounded-xl bg-surface p-4 shadow-card">
+          <p className="mb-2 font-bold">
+            {link.newFamily ? `🏡 Starts a new family: ${link.family}` : `🏠 Joins ${link.family}`}
+          </p>
           <p className="mb-2 text-sm text-muted">
             {link.uses === 1
               ? "This link works for one person."
@@ -92,8 +102,46 @@ export function InviteForm() {
     );
   }
 
+  const choice = (active: boolean) =>
+    `cursor-pointer rounded-lg border px-3 py-3 text-sm transition ${
+      active ? "border-terracotta bg-accent-soft font-bold" : "border-border bg-surface"
+    }`;
+
   return (
     <div className="mt-6 space-y-4">
+      {canStartFamily && (
+        <fieldset>
+          <legend className="mb-2 text-sm font-bold">Which family do they join?</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className={choice(!newFamily)}>
+              <input type="radio" name="family" checked={!newFamily} onChange={() => setNewFamily(false)} className="sr-only" />
+              🏠 {familyName}
+              <span className="block text-xs font-normal text-muted">Your family</span>
+            </label>
+            <label className={choice(newFamily)}>
+              <input type="radio" name="family" checked={newFamily} onChange={() => setNewFamily(true)} className="sr-only" />
+              🏡 A new family
+              <span className="block text-xs font-normal text-muted">They start their own</span>
+            </label>
+          </div>
+          {newFamily && (
+            <label className="mt-3 block">
+              <span className="mb-1 block text-sm">Family name</span>
+              <input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                maxLength={40}
+                placeholder="The Smiths"
+                className="field"
+                autoFocus
+              />
+              <span className="mt-1 block text-xs text-muted">
+                Everyone sees this name. Their family can change it later.
+              </span>
+            </label>
+          )}
+        </fieldset>
+      )}
       <fieldset>
         <legend className="mb-2 text-sm font-bold">Who&apos;s it for?</legend>
         <div className="grid grid-cols-3 gap-2">

@@ -26,7 +26,7 @@ const OFFLINE_URL = "/offline.html";
 const SHELL_FILES = [OFFLINE_URL, "/brand/logo-mark.png"];
 
 // Pages worth keeping: the recipe list and single recipes (not their edit pages).
-const KEEP_PAGE = /^\/(?:recipes\/[^/]+)?$/;
+const KEEP_PAGE = /^\/(?:all|recipes\/[^/]+)?$/;
 const PHOTO = /^\/(?:img|asset|made-photo)\//;
 const BRAND = /^\/(?:brand|icons)\//; // logo, background photo
 // Pages that mean "nobody is signed in": forget the last person's recipes.

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { GridSkeleton, ListTabs, RecipeGrid } from "@/components/recipe-grid";
-import { getFavoriteIds, listFavoriteRecipes, listRecipesAddedBy, madeCounts } from "@/lib/mealie";
+import { getFavoriteIds, listFamilies, listFavoriteRecipes, listRecipesAddedBy, madeCounts } from "@/lib/mealie";
 import { currentUser, withMealie } from "@/lib/session";
 
 export const metadata: Metadata = { title: "My Recipes" };
@@ -20,9 +20,17 @@ export default function MyRecipesPage() {
 
 async function MyLists() {
   const self = await currentUser();
-  const [favorites, added, favoriteIds, counts] = await withMealie((t) =>
-    Promise.all([listFavoriteRecipes(t), listRecipesAddedBy(t, self.id), getFavoriteIds(t), madeCounts(t)]),
+  const [favorites, added, favoriteIds, counts, families] = await withMealie((t) =>
+    Promise.all([
+      listFavoriteRecipes(t),
+      listRecipesAddedBy(t, self.id),
+      getFavoriteIds(t),
+      madeCounts(t),
+      listFamilies(t),
+    ]),
   );
+  // Favorites can come from any family: say which, when there's more than one.
+  const showFamilies = families.length > 1 ? families : undefined;
 
   return (
     <div className="space-y-10">
@@ -31,7 +39,7 @@ async function MyLists() {
         {favorites.length === 0 ? (
           <Empty>
             Nothing saved yet. Tap the ♥ on any recipe to keep it here.{" "}
-            <Link href="/" className="font-bold text-link underline">
+            <Link href="/all" className="font-bold text-link underline">
               Browse recipes
             </Link>
           </Empty>
@@ -41,7 +49,7 @@ async function MyLists() {
               {favorites.length} {favorites.length === 1 ? "recipe" : "recipes"} you&apos;ve saved.
             </p>
             {/* Refresh so a recipe leaves this list when its ♥ is tapped off. */}
-            <RecipeGrid recipes={favorites} favorites={favoriteIds} madeCounts={counts} refreshOnFavorite />
+            <RecipeGrid recipes={favorites} favorites={favoriteIds} madeCounts={counts} families={showFamilies} refreshOnFavorite />
           </>
         )}
       </section>

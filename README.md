@@ -43,14 +43,22 @@ Phone ──https──▶ Cloudflare Tunnel ──▶ this app (Next.js, :3000)
   Only made-it entries count toward the **🍳 Made N×** badge on cards and the
   **Most made** sort on the home page. Photos go through `/made-photo/...` for
   signed-in users only.
+- **Families:** everyone belongs to one family (a Mealie household). The
+  home page, **🏠 My Family**, shows the recipes your family added; **All
+  recipes** (`/all`) shows every family's, with each card saying whose it
+  is; **Families** (`/families`) lists every family to explore. A recipe
+  belongs to the family of whoever added it, and moves with them if they move.
+  Members can rename their family from its page. See *Families* below.
 - **♥ My Recipes:** a heart on every recipe card and page saves it to that
   person's favorites (stored per person in Mealie). **My Recipes** lists their
   favorites and the recipes they added; switch with the tabs at the top of the
   home page or the footer link.
 - **Editing and deleting:** an ✏️ Edit button on recipes you're allowed to
-  change. Family members can edit recipes they added; admins can edit and
-  delete any recipe (delete asks for a second tap). The app checks this on the
-  server, since Mealie on its own lets any household member edit anything.
+  change. You can edit your own family's recipes; whoever added a recipe can
+  delete it; admins can edit and delete any recipe (delete asks for a second
+  tap). The app checks this on the server. Mealie also blocks edits from other
+  families (its household setting *Lock recipe edits from other households*,
+  on by default: leave it on).
   Ingredient and step lines you don't change keep Mealie's original data.
 - **Readable amounts:** decimals Mealie stores for imported recipes
   ("2.3333332538605 cups") show as kitchen fractions ("2⅓ cups").
@@ -74,6 +82,7 @@ Phone ──https──▶ Cloudflare Tunnel ──▶ this app (Next.js, :3000)
 |---|---|
 | Mealie API client | `src/lib/mealie.ts` |
 | Session / auth helpers | `src/lib/session.ts`, `src/proxy.ts`, `src/app/actions.ts` |
+| Families (admin token) | `src/lib/mealie-admin.ts`, `src/app/(app)/families/`, `src/components/recipe-browser.tsx` |
 | Pages | `src/app/(app)/…`, `src/app/login/` |
 | PWA | `src/app/manifest.ts`, `public/icons/`, `src/app/apple-icon.png`, `public/sw.js` (offline copies), `public/offline.html`, `src/components/pwa.tsx` (Add to Home Screen button) |
 | Brand: colors, fonts | `src/app/globals.css`, `src/app/layout.tsx` (from `MyHomeCookin_Logo-StyleGuide/`) |
@@ -149,12 +158,35 @@ Set `DISCORD_WEBHOOK_ACCOUNT` to a second channel's webhook for join requests
 Webhook URLs are secrets: keep them in Unraid's container settings (masked)
 and `.env.local`, never in the repo.
 
+## Families
+
+Each family is a Mealie household. Everyone already in the cookbook starts in
+your existing household (Mealie names it "Family"; rename it from its page in
+the app). Mealie allows one family per person.
+
+Families need `MEALIE_ADMIN_TOKEN`: an API token from a Mealie admin account
+(in Mealie: avatar → Profile → API Tokens → Generate; copy it, it's shown
+once). Add it to the container as a masked variable (it's in the Unraid
+template). It's used only on the server, from `src/lib/mealie-admin.ts`, to:
+
+- start a new family from the invite screen (posted to the
+  `DISCORD_WEBHOOK_ACCOUNT` channel),
+- let everyone invite (new members, and older accounts the first time they try),
+- rename families, and list each family's members on its page,
+- move people between families (admins, on the Account page). Their recipes
+  move with them.
+
+The token can do anything that admin can, so keep it secret, and if it ever
+leaks, delete it in Mealie and make a new one. It stops working if that
+account is deleted or loses admin. Without it, everyone stays in their
+inviter's family and only people with **Can invite** can invite.
+
 ## Inviting family
 
-1. Signed in as an admin (or anyone you've given **Can invite** in Mealie),
-   tap **Invite family** at the bottom of any page.
-2. Choose who it's for (one person, up to 5, or up to 10) and tap **Make invite
-   link**. Share it by text or email.
+1. Tap **Invite** (bottom bar on phones, top on computers). Everyone can invite.
+2. Choose which family they join: yours, or **A new family** (give it a name;
+   they start it). Then who it's for (one person, up to 5, or up to 10) and
+   tap **Make invite link**. Share it by text or email.
 3. They open `https://myhomecookin.com/join?token=…`, enter their name, email
    and a password (8+ characters), and they're signed in. They never see Mealie.
 
@@ -165,12 +197,14 @@ with their name, email and how they know you. It posts to the
 `DISCORD_WEBHOOK_ACCOUNT` channel with a **Review and approve** link. Open it,
 sign in if needed, tap **Approve and make invite**, then **Email invite**
 (opens your mail app with their single-use link filled in). The channel gets an
-"approved" note. To decline, ignore the request.
+"approved" note. To decline, ignore the request. Approved people join your
+family; move them on the Account page if they belong in another.
 
 Nothing is stored: the request details travel in the review link after `#`,
 which browsers never send to the server, so they stay out of server and
 Cloudflare logs. The form has a hidden bot trap, a minimum fill-in time and a
 limit of 3 requests per hour per connection.
 
-Each link stops working once it's used up. New accounts can't invite others
-unless you tick **Can invite** on them in Mealie (Settings → Users).
+Each link stops working once it's used up. With `MEALIE_ADMIN_TOKEN` set, new
+accounts can invite right away; without it, tick **Can invite** on them in
+Mealie (Settings → Users).

@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { countRecipesAddedBy, joinedOn, listAllUsers, type MealieUser } from "@/lib/mealie";
+import { countRecipesAddedBy, joinedOn, listAllUsers, listFamilies, type MealieUser } from "@/lib/mealie";
+import { familiesEnabled } from "@/lib/mealie-admin";
 import { currentUser, withMealie } from "@/lib/session";
+import { MoveFamily } from "./move-family";
 import { ResetLinkButton } from "./reset-link-button";
 
 export const metadata: Metadata = { title: "Account" };
@@ -31,10 +33,16 @@ async function Details() {
           <dt className="text-xs text-muted">Email (you sign in with this)</dt>
           <dd className="break-all">{self.email}</dd>
         </div>
+        {self.household && (
+          <div>
+            <dt className="text-xs text-muted">Family</dt>
+            <dd>🏠 {self.household}</dd>
+          </div>
+        )}
         {self.admin && (
           <div>
             <dt className="text-xs text-muted">Role</dt>
-            <dd>Admin: you can edit and delete any recipe and approve join requests.</dd>
+            <dd>Admin: you can edit and delete any recipe, approve join requests and move people between families.</dd>
           </div>
         )}
       </dl>
@@ -71,6 +79,8 @@ const joinedFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "nu
 
 /** Admin only: everyone else with an account, newest first. */
 async function Members({ self }: { self: MealieUser }) {
+  const families = await withMealie(listFamilies);
+  const canMove = familiesEnabled() && families.length > 1;
   const people = await withMealie(async (t) => {
     const users = (await listAllUsers(t)).filter((u) => u.id !== self.id).reverse();
     return Promise.all(
@@ -99,11 +109,17 @@ async function Members({ self }: { self: MealieUser }) {
                 {p.admin && <span className="ml-2 align-middle font-sans text-xs font-normal text-muted">Admin</span>}
               </p>
               <p className="text-sm break-all text-muted">{p.email}</p>
+              {!canMove && p.household && <p className="mt-1 text-sm">🏠 {p.household}</p>}
               <p className="mt-1 text-sm">
                 {p.joined ? `Joined ${joinedFormat.format(new Date(p.joined))}` : "Join date unknown"}
                 {" · "}
                 {p.recipes} {p.recipes === 1 ? "recipe" : "recipes"} added
               </p>
+              {canMove && (
+                <div className="mt-2">
+                  <MoveFamily userId={p.id} name={name} current={p.householdId} families={families} />
+                </div>
+              )}
               <div className="mt-2">
                 <ResetLinkButton userId={p.id} name={name} />
               </div>

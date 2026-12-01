@@ -8,6 +8,7 @@ import { SITE_NAME, sourceHost } from "./site";
  * live only in environment variables, never in the repo.
  *   DISCORD_WEBHOOK_RECIPES — new recipe added
  *   DISCORD_WEBHOOK_ACCOUNT — someone asked to join / a request was approved /
+ *                             a new family was started /
  *                             a cook sent a bug or idea from the Contact knife
  */
 
@@ -116,6 +117,21 @@ export function notifyRequestApproved(input: { name: string; approvedBy: string;
       description: `Invite made by ${input.approvedBy}.`.slice(0, 4096),
       color: 0x8a9a7b, // sage
       footer: { text: "Join request" },
+    },
+    input.siteOrigin,
+  );
+}
+
+/** Someone made an invite that starts a new family. */
+export function notifyNewFamily(input: { family: string; startedBy: string; familyUrl: string; siteOrigin: string }) {
+  return post(
+    process.env.DISCORD_WEBHOOK_ACCOUNT,
+    {
+      title: `🏡 New family: ${input.family}`.slice(0, 256),
+      url: input.familyUrl,
+      description: `${input.startedBy} made an invite to start this family. It's empty until someone joins with the link.`.slice(0, 4096),
+      color: 0x8a9a7b, // sage
+      footer: { text: "Families" },
     },
     input.siteOrigin,
   );

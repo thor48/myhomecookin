@@ -73,11 +73,13 @@
             const raw = (html.match(/<title>([^<]*)<\/title>/) || [])[1] || "";
             const title = new DOMParser().parseFromString(raw, "text/html").documentElement.textContent.split(" · ")[0];
             const path = new URL(req.url).pathname;
-            items.push({ path, title: path === "/" ? "All recipes" : title || path });
+            items.push({ path, title: path === "/" ? "My family's recipes" : title || path });
           }
         }
         if (!items.length) return;
-        items.sort((a, b) => (a.path === "/" ? -1 : b.path === "/" ? 1 : a.title.localeCompare(b.title)));
+        // The two lists first ("/" then "/all"), then recipes A to Z.
+        const rank = (p) => (p === "/" ? 0 : p === "/all" ? 1 : 2);
+        items.sort((a, b) => rank(a.path) - rank(b.path) || a.title.localeCompare(b.title));
         const list = document.getElementById("kept-list");
         for (const item of items) {
           const a = document.createElement("a");

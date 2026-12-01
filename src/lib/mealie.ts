@@ -46,6 +46,8 @@ export type RecipeSummary = {
   tags?: Tag[];
   recipeCategory?: Tag[];
   userId?: string;
+  /** The family (Mealie household) of whoever added it. Follows them if they move. */
+  householdId?: string;
   dateAdded?: string | null;
 };
 
@@ -95,7 +97,14 @@ export type MealieUser = {
   admin?: boolean;
   /** Mealie permission to create invite links. */
   canInvite?: boolean;
+  /** Their family (Mealie household): its name and id. */
+  household?: string;
+  householdId?: string;
+  groupId?: string;
 };
+
+/** A family is a Mealie household. Each person belongs to exactly one. */
+export type Family = { id: string; name: string; slug: string };
 
 /** A value quoted for a Mealie queryFilter. */
 const quoted = (v: string) => `"${v.replace(/["\\]/g, "")}"`;
@@ -142,6 +151,9 @@ async function json<T>(path: string, token: string | null, init?: RequestInit): 
 function jsonBody(body: unknown): RequestInit {
   return { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } };
 }
+
+/** For src/lib/mealie-admin.ts only, which calls Mealie with the app's admin token. */
+export { json as mealieJson, jsonBody as mealieJsonBody };
 
 // ---------------------------------------------------------------------------
 // Auth
@@ -291,7 +303,15 @@ export async function registerWithInvite(input: {
 
 export function listRecipes(
   token: string,
-  opts: { search?: string; page?: number; perPage?: number; queryFilter?: string; category?: string } = {},
+  opts: {
+    search?: string;
+    page?: number;
+    perPage?: number;
+    queryFilter?: string;
+    category?: string;
+    /** Only this family's recipes (household id or slug). */
+    family?: string;
+  } = {},
 ) {
   const params = new URLSearchParams({
     page: String(opts.page ?? 1),
@@ -302,7 +322,23 @@ export function listRecipes(
   if (opts.search) params.set("search", opts.search);
   if (opts.queryFilter) params.set("queryFilter", opts.queryFilter);
   if (opts.category) params.set("categories", opts.category);
+  if (opts.family) params.set("households", opts.family);
   return json<Paginated<RecipeSummary>>(`/api/recipes?${params}`, token);
+}
+
+// ---------------------------------------------------------------------------
+// Families (Mealie households)
+// ---------------------------------------------------------------------------
+
+/** Every family, A to Z. Anyone signed in may read this. */
+export async function listFamilies(token: string): Promise<Family[]> {
+  const res = await json<Paginated<Family>>("/api/groups/households?perPage=-1&orderBy=name&orderDirection=asc", token);
+  return res.items.map(({ id, name, slug }) => ({ id, name, slug }));
+}
+
+/** How many recipes a family has. */
+export async function countFamilyRecipes(token: string, familyId: string) {
+  return (await listRecipes(token, { perPage: 1, family: familyId })).total;
 }
 
 // ---------------------------------------------------------------------------
@@ -427,14 +463,18 @@ export async function deleteRecipe(token: string, slug: string) {
 }
 
 /**
- * Who may change a recipe. The app enforces this itself; Mealie on its own
- * lets anyone in the household edit any recipe.
+ * Who may change a recipe. The app checks this itself; Mealie also stops
+ * people editing other families' recipes (its "lock recipe edits from other
+ * households" setting, on by default), but lets any family member delete.
  *   - admins: edit and delete any recipe
- *   - everyone else: edit recipes they added
+ *   - whoever added it: edit and delete it
+ *   - their family: edit it
  */
-export function recipeAccess(self: MealieUser, recipe: Pick<RecipeSummary, "userId">) {
+export function recipeAccess(self: MealieUser, recipe: Pick<RecipeSummary, "userId" | "householdId">) {
   const admin = Boolean(self.admin);
-  return { canEdit: admin || recipe.userId === self.id, canDelete: admin };
+  const author = recipe.userId === self.id;
+  const family = Boolean(self.householdId) && recipe.householdId === self.householdId;
+  return { canEdit: admin || author || family, canDelete: admin || author };
 }
 
 export type ManualRecipeInput = {
@@ -603,8 +643,18 @@ export async function setLastMade(token: string, slug: string, timestamp: string
   });
 }
 
-export function listComments(token: string, slug: string) {
-  return json<RecipeComment[]>(`/api/recipes/${encodeURIComponent(slug)}/comments`, token);
+/**
+ * A recipe's comments, oldest first. Not /api/recipes/{slug}/comments: that
+ * one fails (500) for recipes from another family (Mealie v3.31).
+ */
+export async function listComments(token: string, recipeId: string) {
+  const params = new URLSearchParams({
+    perPage: "-1",
+    orderBy: "createdAt",
+    orderDirection: "asc",
+    queryFilter: `recipe.id = ${quoted(recipeId)}`,
+  });
+  return (await json<Paginated<RecipeComment>>(`/api/comments?${params}`, token)).items;
 }
 
 export function getComment(token: string, id: string) {

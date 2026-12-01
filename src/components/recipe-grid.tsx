@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { RecipeSummary } from "@/lib/mealie";
+import type { Family, RecipeSummary } from "@/lib/mealie";
 import { FavoriteButton } from "./favorite-button";
 import { SourceCredit } from "./source-credit";
 import { CATEGORIES, CATEGORY_EMOJI, type CategoryName } from "@/lib/site";
@@ -10,18 +10,22 @@ export function RecipeGrid({
   favorites,
   madeCounts,
   refreshOnFavorite = false,
+  families,
 }: {
   recipes: RecipeSummary[];
   favorites: Set<string>;
   /** How many times each recipe has been made ("I made this"), for the badge. */
   madeCounts?: Map<string, number>;
   refreshOnFavorite?: boolean;
+  /** Show which family each recipe is from (lists that mix families). */
+  families?: Family[];
 }) {
+  const familyOf = new Map(families?.map((f) => [f.id, f.name]));
   return (
     <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
       {recipes.map((r) => (
         <li key={r.id} className="relative">
-          <RecipeCard recipe={r} made={madeCounts?.get(r.id) ?? 0} />
+          <RecipeCard recipe={r} made={madeCounts?.get(r.id) ?? 0} family={r.householdId ? familyOf.get(r.householdId) : undefined} />
           {/* Outside the link, so tapping the heart doesn't open the recipe. */}
           <div className="absolute top-2 right-2">
             <FavoriteButton
@@ -45,7 +49,7 @@ function categoryLabel(recipe: RecipeSummary) {
   return name ? `${CATEGORY_EMOJI[name as CategoryName]} ${name}` : null;
 }
 
-function RecipeCard({ recipe, made }: { recipe: RecipeSummary; made: number }) {
+function RecipeCard({ recipe, made, family }: { recipe: RecipeSummary; made: number; family?: string }) {
   const category = categoryLabel(recipe);
   return (
     <Link
@@ -73,6 +77,7 @@ function RecipeCard({ recipe, made }: { recipe: RecipeSummary; made: number }) {
       <div className="flex flex-col gap-0.5 p-3">
         <h2 className="line-clamp-2 font-serif text-[1.05rem] font-bold leading-snug">{recipe.name}</h2>
         {category && <span className="truncate text-xs text-muted">{category}</span>}
+        {family && <span className="truncate text-xs text-muted">🏠 {family}</span>}
         <SourceCredit url={recipe.orgURL} compact />
       </div>
     </Link>
@@ -92,9 +97,11 @@ export function GridSkeleton() {
   );
 }
 
-/** "All recipes | ♥ My Recipes" switch at the top of both lists. */
-export function ListTabs({ current }: { current: "all" | "mine" }) {
-  const tab = (id: "all" | "mine", href: string, label: string) => (
+type ListTab = "family" | "all" | "mine";
+
+/** "My Family | All | ♥ Mine" switch at the top of the recipe lists. */
+export function ListTabs({ current }: { current: ListTab | null }) {
+  const tab = (id: ListTab, href: string, label: string) => (
     <Link
       href={href}
       aria-current={current === id ? "page" : undefined}
@@ -106,9 +113,10 @@ export function ListTabs({ current }: { current: "all" | "mine" }) {
     </Link>
   );
   return (
-    <nav aria-label="Recipe lists" className="mb-4 grid grid-cols-2 rounded-xl bg-accent-soft p-1">
-      {tab("all", "/", "All recipes")}
-      {tab("mine", "/my-recipes", "♥ My Recipes")}
+    <nav aria-label="Recipe lists" className="mb-4 grid grid-cols-3 rounded-xl bg-accent-soft p-1">
+      {tab("family", "/", "🏠 My Family")}
+      {tab("all", "/all", "All recipes")}
+      {tab("mine", "/my-recipes", "♥ Mine")}
     </nav>
   );
 }

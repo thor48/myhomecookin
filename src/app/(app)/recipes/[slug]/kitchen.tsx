@@ -26,7 +26,7 @@ const day = (iso: string) =>
  */
 export async function KitchenSection({ recipe, self }: { recipe: Recipe; self: MealieUser }) {
   const [made, comments, names] = await withMealie((t) =>
-    Promise.all([listMadeEntries(t, recipe.id), listComments(t, recipe.slug), memberNames(t)]),
+    Promise.all([listMadeEntries(t, recipe.id), listComments(t, recipe.id), memberNames(t)]),
   );
 
   const items: FeedItem[] = [

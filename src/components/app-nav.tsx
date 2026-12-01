@@ -6,7 +6,12 @@ import { usePathname } from "next/navigation";
 type Tab = { href: string; label: string; icon: keyof typeof ICONS; match: (path: string) => boolean };
 
 const TABS: Tab[] = [
-  { href: "/", label: "Recipes", icon: "book", match: (p) => p === "/" || p.startsWith("/recipes") },
+  {
+    href: "/",
+    label: "Recipes",
+    icon: "book",
+    match: (p) => p === "/" || p === "/all" || p.startsWith("/families") || p.startsWith("/recipes"),
+  },
   { href: "/my-recipes", label: "My Recipes", icon: "heart", match: (p) => p.startsWith("/my-recipes") },
   { href: "/add", label: "Add", icon: "plus", match: (p) => p.startsWith("/add") },
   { href: "/invite", label: "Invite", icon: "people", match: (p) => p.startsWith("/invite") || p.startsWith("/approve") },

@@ -62,7 +62,8 @@ async function Editor({ params }: { params: Props["params"] }) {
         </>
       ) : (
         <p className="mt-4 rounded-xl bg-accent-soft px-4 py-4">
-          You can only edit recipes you added. Ask whoever added it, or an admin, to make the change.
+          You can only edit your own family&apos;s recipes. Ask whoever added it, or an admin, to make
+          the change.
         </p>
       )}
     </>

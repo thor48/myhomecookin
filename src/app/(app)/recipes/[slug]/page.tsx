@@ -7,6 +7,7 @@ import {
   describeYield,
   getFavoriteIds,
   getRecipe,
+  listFamilies,
   MealieError,
   recipeAccess,
   type Recipe,
@@ -49,14 +50,14 @@ function Breadcrumb({ categories = [] }: { categories?: { name: string; slug: st
     <nav aria-label="Breadcrumb" className="mb-4 text-sm">
       <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-muted">
         <li>
-          <Link href="/" className="hover:text-foreground">
+          <Link href="/all" className="hover:text-foreground">
             ← All recipes
           </Link>
         </li>
         {categories.map((c) => (
           <li key={c.slug} className="flex items-center gap-1.5">
             <span aria-hidden>›</span>
-            <Link href={`/?cat=${encodeURIComponent(c.slug)}`} className="font-bold text-link hover:underline">
+            <Link href={`/all?cat=${encodeURIComponent(c.slug)}`} className="font-bold text-link hover:underline">
               {CATEGORY_EMOJI[c.name as CategoryName] ? `${CATEGORY_EMOJI[c.name as CategoryName]} ` : ""}
               {c.name}
             </Link>
@@ -106,8 +107,14 @@ async function RecipeView({ params }: { params: Props["params"] }) {
   const recipe = await loadRecipe(slug);
   const credit = sourceCredit(recipe.extras);
   const cards = cardAssets(recipe);
-  const [self, favorites] = await Promise.all([currentUser(), withMealie(getFavoriteIds)]);
+  const [self, favorites, families] = await Promise.all([
+    currentUser(),
+    withMealie(getFavoriteIds),
+    withMealie(listFamilies),
+  ]);
   const { canEdit } = recipeAccess(self, recipe);
+  // Which family it's from, when there's more than one family to tell apart.
+  const family = families.length > 1 ? families.find((f) => f.id === recipe.householdId) : undefined;
 
   const meta = [
     describeYield(recipe) ?? ["", null],
@@ -128,6 +135,11 @@ async function RecipeView({ params }: { params: Props["params"] }) {
       )}
 
       <h1 className="font-serif text-3xl leading-tight font-bold sm:text-4xl">{recipe.name}</h1>
+      {family && (
+        <Link href={`/families/${family.slug}`} className="mt-1 inline-block text-sm text-link underline">
+          🏠 {family.name}
+        </Link>
+      )}
       <div className="mt-2 flex items-start justify-between gap-3">
         <SourceCredit url={recipe.orgURL} credit={credit} />
         <div className="flex shrink-0 gap-2">

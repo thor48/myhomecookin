@@ -24,6 +24,7 @@ services:
     environment:
       MEALIE_URL: http://mealie:9000
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-} # optional: photo import
+      MEALIE_ADMIN_TOKEN: ${MEALIE_ADMIN_TOKEN:-} # optional: families (see .env.example)
     ports:
       - "3000:3000" # the one you expose to family (e.g. via Cloudflare Tunnel)
     depends_on:

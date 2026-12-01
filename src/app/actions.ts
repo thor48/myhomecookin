@@ -10,13 +10,25 @@ import {
   notifyNewRecipe,
   type FeedbackKind,
   notifyRequestApproved,
+  notifyNewFamily,
 } from "@/lib/discord";
+import {
+  allowInvites,
+  createFamily,
+  createFamilyInvite,
+  FamilyNameTaken,
+  familiesEnabled,
+  moveToFamily,
+  renameFamily,
+} from "@/lib/mealie-admin";
 import {
   createFromUrl,
   createManual,
   findByOriginalUrl,
   login,
+  listFamilies,
   MealieAuthError,
+  type MealieUser,
   cardAssets,
   dishAssets,
   createInvite,
@@ -466,7 +478,7 @@ export async function removeDishPhotoAction(slug: string, fileName: string): Pro
   const token = await requireToken();
   try {
     const [recipe, self] = await Promise.all([getRecipe(token, slug), getSelf(token)]);
-    if (!recipeAccess(self, recipe).canEdit) return { error: "You can only change recipes you added." };
+    if (!recipeAccess(self, recipe).canEdit) return { error: "You can only change your family's recipes." };
     if (featuredPhoto(recipe) === `dish:${fileName}`) {
       return { error: "That's the featured photo. Feature a different one first." };
     }
@@ -499,7 +511,7 @@ export async function setFeaturedPhotoAction(slug: string, key: string): Promise
   const token = await requireToken();
   try {
     const [recipe, self] = await Promise.all([getRecipe(token, slug), getSelf(token)]);
-    if (!recipeAccess(self, recipe).canEdit) return { error: "You can only change recipes you added." };
+    if (!recipeAccess(self, recipe).canEdit) return { error: "You can only change your family's recipes." };
     if (featuredPhoto(recipe) === key) return {};
 
     const split = key.indexOf(":");
@@ -550,19 +562,94 @@ async function siteOrigin() {
   return `${proto}://${host}`;
 }
 
-export type InviteResult = { error: string } | { url: string; uses: number };
+export type InviteResult = { error: string } | { url: string; uses: number; family: string; newFamily: boolean };
 
-/** Create an invite link for 1–10 people to join the cookbook. */
-export async function createInviteAction(uses: number): Promise<InviteResult> {
+/** Family names: 2–40 characters, no line breaks. */
+function cleanFamilyName(raw: unknown) {
+  return String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+}
+
+/**
+ * Everyone may invite. People who joined before families existed may not have
+ * Mealie's "Can invite" yet: give it to them (needs the admin token).
+ */
+async function ensureCanInvite(self: MealieUser) {
+  if (self.canInvite || self.admin) return true;
+  if (!familiesEnabled()) return false;
+  await allowInvites(self.id);
+  return true;
+}
+
+/**
+ * Create an invite link for 1–10 people: to join the inviter's family, or,
+ * with `newFamilyName`, to start a family of their own.
+ */
+export async function createInviteAction(uses: number, newFamilyName?: string): Promise<InviteResult> {
   const count = Math.min(10, Math.max(1, Math.round(Number(uses) || 1)));
+  const familyName = newFamilyName === undefined ? null : cleanFamilyName(newFamilyName);
+  if (familyName !== null && familyName.length < 2) return { error: "Give the new family a name." };
+  const token = await requireToken();
+  const origin = await siteOrigin();
+  try {
+    const self = await getSelf(token);
+    if (!(await ensureCanInvite(self))) {
+      return { error: "Your account can't invite people yet. Ask whoever runs the cookbook." };
+    }
+    const link = (t: string) => `${origin}/join?token=${encodeURIComponent(t)}`;
+    if (familyName === null) {
+      const invite = await createInvite(token, count);
+      return { url: link(invite.token), uses: count, family: self.household ?? "your family", newFamily: false };
+    }
+    if (!familiesEnabled() || !self.groupId) {
+      return { error: "Starting a new family isn't switched on yet. Ask whoever runs the cookbook." };
+    }
+    const family = await createFamily(familyName, self.groupId);
+    const invite = await createFamilyInvite(family.id, count);
+    const startedBy = self.fullName || self.username;
+    after(() =>
+      notifyNewFamily({ family: family.name, startedBy, familyUrl: `${origin}/families/${family.slug}`, siteOrigin: origin }),
+    );
+    return { url: link(invite.token), uses: count, family: family.name, newFamily: true };
+  } catch (e) {
+    if (e instanceof MealieAuthError) redirect("/logout?expired=1");
+    if (e instanceof FamilyNameTaken) return { error: `There's already a family called "${familyName}". Pick another name.` };
+    return { error: message(e) };
+  }
+}
+
+export type RenameFamilyState = { error?: string; name?: string } | undefined;
+
+/** Rename a family: its members and admins may. Goes to the family's (possibly new) address. */
+export async function renameFamilyAction(_prev: RenameFamilyState, formData: FormData): Promise<RenameFamilyState> {
+  const familyId = String(formData.get("familyId") ?? "");
+  const name = cleanFamilyName(formData.get("name"));
+  if (name.length < 2) return { error: "Give the family a name.", name };
+  const token = await requireToken();
+  let slug: string;
+  try {
+    const self = await getSelf(token);
+    if (!self.admin && self.householdId !== familyId) return { error: "Only the family's own members can rename it.", name };
+    if (!familiesEnabled()) return { error: "Renaming families isn't switched on yet. Ask whoever runs the cookbook.", name };
+    slug = (await renameFamily(familyId, name)).slug;
+  } catch (e) {
+    if (e instanceof MealieAuthError) redirect("/logout?expired=1");
+    if (e instanceof FamilyNameTaken) return { error: `There's already a family called "${name}".`, name };
+    return { error: message(e), name };
+  }
+  redirect(`/families/${encodeURIComponent(slug)}?renamed=1`);
+}
+
+/** Admin moves someone (and the recipes they added) to another family. */
+export async function moveToFamilyAction(userId: string, familyId: string): Promise<{ error?: string }> {
   const token = await requireToken();
   try {
     const self = await getSelf(token);
-    if (!self.canInvite && !self.admin) {
-      return { error: "Your account can't invite people. Ask whoever runs the cookbook." };
-    }
-    const invite = await createInvite(token, count);
-    return { url: `${await siteOrigin()}/join?token=${encodeURIComponent(invite.token)}`, uses: count };
+    if (!self.admin) return { error: "Only an admin can move people between families." };
+    if (!familiesEnabled()) return { error: "Moving people needs MEALIE_ADMIN_TOKEN set on the app." };
+    const families = await listFamilies(token);
+    if (!families.some((f) => f.id === familyId)) return { error: "That family doesn't exist any more. Reload the page." };
+    await moveToFamily(String(userId), familyId);
+    return {};
   } catch (e) {
     if (e instanceof MealieAuthError) redirect("/logout?expired=1");
     return { error: message(e) };
@@ -638,6 +725,12 @@ export async function joinAction(_prev: JoinState, formData: FormData): Promise<
   try {
     await registerWithInvite({ inviteToken, fullName: name, email, password });
     token = await login(email, password);
+    // Everyone may invite more family. Best effort: joining must not fail over it.
+    try {
+      await ensureCanInvite(await getSelf(token));
+    } catch (e) {
+      console.error("Couldn't let the new member invite:", e instanceof Error ? e.message : e);
+    }
   } catch (e) {
     if (e instanceof MealieError && e.status === 400) {
       return { error: "This invite link has expired or was already used. Ask for a new one.", ...keep };
@@ -716,7 +809,7 @@ export async function approveRequestAction(name: string): Promise<ApproveResult>
   let approvedBy: string;
   try {
     const self = await getSelf(token);
-    if (!self.canInvite && !self.admin) {
+    if (!(await ensureCanInvite(self))) {
       return { error: "Your account can't approve requests. Ask whoever runs the cookbook." };
     }
     approvedBy = self.fullName || self.username;
@@ -765,7 +858,7 @@ export async function updateRecipeAction(_prev: EditState, formData: FormData): 
   try {
     const [recipe, self] = await Promise.all([getRecipe(token, slug), getSelf(token)]);
     if (!recipeAccess(self, recipe).canEdit) {
-      return { error: "You can only edit recipes you added." };
+      return { error: "You can only edit your family's recipes." };
     }
     const before = editableText(recipe);
     const allCategories = await ensureCategories(token);
@@ -822,7 +915,9 @@ export async function deleteRecipeAction(slug: string): Promise<{ error: string 
   let name: string;
   try {
     const [recipe, self] = await Promise.all([getRecipe(token, slug), getSelf(token)]);
-    if (!recipeAccess(self, recipe).canDelete) return { error: "Only an admin can delete recipes." };
+    if (!recipeAccess(self, recipe).canDelete) {
+      return { error: "Only whoever added this recipe, or an admin, can delete it." };
+    }
     name = recipe.name;
     await deleteRecipe(token, slug);
   } catch (e) {
